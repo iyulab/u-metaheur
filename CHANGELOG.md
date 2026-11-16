@@ -8,6 +8,10 @@ Maintained from 0.2.1 onward; earlier entries list release dates only (see git h
 
 ## [Unreleased]
 
+### Changed
+
+- Requires u-numflow 0.17.
+
 ## [0.19.1] - 2026-11-09
 
 ### Fixed
