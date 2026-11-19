@@ -77,7 +77,9 @@ impl TabuConfig {
         self
     }
 
-    /// Sets the wall-clock budget in milliseconds.
+    /// Sets the wall-clock budget in milliseconds. The deadline is checked between iterations, so a
+    /// single `neighbors` call that outlasts the budget (every neighbour of a large solution) is not
+    /// interrupted.
     pub fn with_time_limit_ms(mut self, ms: u64) -> Self {
         self.time_limit_ms = Some(ms);
         self

@@ -58,7 +58,8 @@ impl VnsConfig {
         self
     }
 
-    /// Sets the wall-clock budget in milliseconds.
+    /// Sets the wall-clock budget in milliseconds. The deadline is checked between iterations, so a
+    /// single `shake` or `local_search` call that outlasts the budget is not interrupted.
     pub fn with_time_limit_ms(mut self, ms: u64) -> Self {
         self.time_limit_ms = Some(ms);
         self
