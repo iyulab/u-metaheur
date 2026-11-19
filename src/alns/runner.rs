@@ -184,17 +184,21 @@ impl AlnsRunner {
         // candidates drawn from the initial solution, not applied, measure it.
         let scale = match config.temperature_scale {
             TemperatureScale::Absolute => 1.0,
-            TemperatureScale::Calibrated { samples } => {
-                cost_scale((0..samples).take_while(|_| !deadline.passed()).map(|_| {
-                    let d_idx = roulette_select(&destroy_stats, &mut rng);
-                    let r_idx = roulette_select(&repair_stats, &mut rng);
-                    let degree =
-                        rng.random_range(config.min_destroy_degree..=config.max_destroy_degree);
-                    let destroyed = destroy_ops[d_idx].destroy(&current, degree, &mut rng);
-                    let candidate = repair_ops[r_idx].repair(&destroyed, &mut rng);
-                    problem.cost(&candidate) - current_cost
-                }))
-            }
+            TemperatureScale::Calibrated { samples } => cost_scale(
+                (0..samples)
+                    .take_while(|_| !deadline.passed())
+                    .map_while(|_| {
+                        let d_idx = roulette_select(&destroy_stats, &mut rng);
+                        let r_idx = roulette_select(&repair_stats, &mut rng);
+                        let degree =
+                            rng.random_range(config.min_destroy_degree..=config.max_destroy_degree);
+                        let destroyed = destroy_ops[d_idx]
+                            .destroy_within(&current, degree, &mut rng, &deadline)?;
+                        let candidate =
+                            repair_ops[r_idx].repair_within(&destroyed, &mut rng, &deadline)?;
+                        Some(problem.cost(&candidate) - current_cost)
+                    }),
+            ),
         };
         let min_temperature = config.min_temperature * scale;
         let mut temperature = config.initial_temperature * scale;
@@ -230,8 +234,21 @@ impl AlnsRunner {
             let degree = rng.random_range(config.min_destroy_degree..=config.max_destroy_degree);
 
             // Destroy then repair
-            let destroyed = destroy_ops[d_idx].destroy(&current, degree, &mut rng);
-            let candidate = repair_ops[r_idx].repair(&destroyed, &mut rng);
+            // One destroy or repair can outlast the whole budget on a large instance, so the
+            // operators watch the deadline themselves; a half-built candidate is dropped.
+            let Some(destroyed) =
+                destroy_ops[d_idx].destroy_within(&current, degree, &mut rng, &deadline)
+            else {
+                stop_reason = StopReason::TimeLimit;
+                iterations = iteration;
+                break;
+            };
+            let Some(candidate) = repair_ops[r_idx].repair_within(&destroyed, &mut rng, &deadline)
+            else {
+                stop_reason = StopReason::TimeLimit;
+                iterations = iteration;
+                break;
+            };
             let candidate_cost = problem.cost(&candidate);
 
             // Determine score and acceptance
@@ -636,6 +653,64 @@ mod tests {
         let elapsed = start.elapsed();
         assert_eq!(result.stop_reason, StopReason::TimeLimit);
         assert!(elapsed.as_millis() < 300, "{elapsed:?}");
+    }
+
+    /// A repair that takes a whole second unless its deadline stops it: it works in 5 ms
+    /// steps and checks the deadline between them, as an operator over a large instance does.
+    struct EndlessRepair;
+
+    impl RepairOperator<Vec<bool>> for EndlessRepair {
+        fn name(&self) -> &str {
+            "endless"
+        }
+
+        fn repair<R: Rng>(&self, solution: &Vec<bool>, rng: &mut R) -> Vec<bool> {
+            self.repair_within(solution, rng, &crate::stop::Deadline::start(None))
+                .expect("no deadline")
+        }
+
+        fn repair_within<R: Rng>(
+            &self,
+            solution: &Vec<bool>,
+            _rng: &mut R,
+            deadline: &crate::stop::Deadline,
+        ) -> Option<Vec<bool>> {
+            for _ in 0..200 {
+                if deadline.passed() {
+                    return None;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            Some(solution.clone())
+        }
+    }
+
+    /// The limit holds when one repair outlasts the whole budget, in the loop and in the
+    /// temperature calibration alike: the run stops inside that repair and keeps the best it has.
+    #[test]
+    fn test_alns_time_limit_reaches_into_a_repair() {
+        for calibrated in [true, false] {
+            let mut config = AlnsConfig::default()
+                .with_max_iterations(usize::MAX)
+                .with_time_limit_ms(50)
+                .with_seed(42);
+            if !calibrated {
+                config = config.with_temperature(1.0, 0.99, 0.01);
+            }
+            let start = std::time::Instant::now();
+            let result = AlnsRunner::run(
+                &SubsetProblem { n: 20 },
+                &[RandomDestroy],
+                &[EndlessRepair],
+                &config,
+            )
+            .unwrap();
+            let elapsed = start.elapsed();
+            assert_eq!(result.stop_reason, StopReason::TimeLimit, "{calibrated}");
+            // Without the deadline in the repair this is the second a repair takes.
+            assert!(elapsed.as_millis() < 400, "{calibrated}: {elapsed:?}");
+            assert!(result.best_cost.is_finite());
+        }
     }
 
     #[test]

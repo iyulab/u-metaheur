@@ -8,9 +8,24 @@ Maintained from 0.2.1 onward; earlier entries list release dates only (see git h
 
 ## [Unreleased]
 
+### Added
+
+- `DestroyOperator::destroy_within`, `RepairOperator::repair_within` and `GaProblem::mutate_within`: the
+  same operation with the run's `Deadline`, for an operator whose single call can outlast the whole time limit on a
+  large instance. `destroy_within` and `repair_within` return `None` when the deadline passed before they finished
+  (the half-built candidate is dropped); `mutate_within` leaves the individual as far as it got. The defaults ignore
+  the deadline and call the original method, so an existing operator compiles and behaves as before.
+
 ### Changed
 
 - Requires u-numflow 0.17.
+
+### Fixed
+
+- `time_limit_ms` did not bound an `AlnsRunner` or `GaRunner` run whose single destroy, repair or mutation is long:
+  the deadline was looked at between iterations (and between offspring), so a repair that takes seconds ran to the
+  end however short the limit. Both runners now call the `_within` methods, in the loop and in the temperature
+  calibration of `AlnsRunner`, so the run stops inside the operator and keeps the best solution it has.
 
 ## [0.19.1] - 2026-11-09
 

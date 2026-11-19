@@ -182,7 +182,7 @@ impl GaRunner {
 
                     // Mutation
                     if rng.random_range(0.0..1.0) < config.mutation_rate {
-                        problem.mutate(&mut child, &mut rng);
+                        problem.mutate_within(&mut child, &mut rng, &deadline);
                     }
 
                     next_gen.push(child);
@@ -953,6 +953,57 @@ mod tests {
         assert_eq!(result.stop_reason, StopReason::TimeLimit);
         assert_eq!(result.fitness_history[0], -20.0, "the seeds made are kept");
         assert!(elapsed.as_millis() < 500, "{elapsed:?}");
+    }
+
+    /// OneMax whose mutation is a local search that takes a whole second unless its
+    /// deadline stops it (5 ms steps, the deadline checked between them).
+    struct SlowMutation(OneMaxProblem);
+
+    impl GaProblem for SlowMutation {
+        type Individual = BitString;
+        fn create_individual<R: Rng>(&self, rng: &mut R) -> BitString {
+            self.0.create_individual(rng)
+        }
+        fn evaluate(&self, ind: &BitString) -> f64 {
+            self.0.evaluate(ind)
+        }
+        fn mutate<R: Rng>(&self, individual: &mut BitString, rng: &mut R) {
+            self.mutate_within(individual, rng, &crate::stop::Deadline::start(None));
+        }
+        fn mutate_within<R: Rng>(
+            &self,
+            _individual: &mut BitString,
+            _rng: &mut R,
+            deadline: &crate::stop::Deadline,
+        ) {
+            for _ in 0..200 {
+                if deadline.passed() {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        }
+    }
+
+    /// ... and the problem's mutation: one mutation outlasts the whole budget, which the
+    /// deadline handed to `mutate_within` cuts.
+    #[test]
+    fn test_time_limit_reaches_the_mutation() {
+        let config = GaConfig::default()
+            .with_population_size(10)
+            .with_max_generations(100)
+            .with_mutation_rate(1.0)
+            .with_stagnation_limit(0)
+            .with_time_limit_ms(50)
+            .with_seed(42)
+            .with_parallel(false);
+
+        let start = std::time::Instant::now();
+        let result = GaRunner::run(&SlowMutation(OneMaxProblem { n: 20 }), &config).unwrap();
+        let elapsed = start.elapsed();
+
+        assert_eq!(result.stop_reason, StopReason::TimeLimit);
+        assert!(elapsed.as_millis() < 400, "{elapsed:?}");
     }
 
     #[test]

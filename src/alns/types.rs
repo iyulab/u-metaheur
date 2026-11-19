@@ -2,6 +2,8 @@
 
 use rand::Rng;
 
+use crate::stop::Deadline;
+
 /// A destroy operator removes elements from a solution.
 ///
 /// Destroy operators partially disassemble a solution to create room
@@ -24,6 +26,27 @@ pub trait DestroyOperator<S>: Send + Sync {
     ///
     /// Returns the partially destroyed solution.
     fn destroy<R: Rng>(&self, solution: &S, degree: f64, rng: &mut R) -> S;
+
+    /// Destroys part of the solution, giving up when `deadline` passes.
+    ///
+    /// The runner calls this, not [`destroy`](Self::destroy), so that a time limit holds
+    /// even when one destroy takes longer than the whole budget -- the runner checks the
+    /// deadline only between iterations. Returns `None` when the deadline passed before the
+    /// destroy finished (the partial result is discarded and the run stops).
+    ///
+    /// The default ignores the deadline, which is right for an operator whose cost does
+    /// not grow with the instance; override it (and let `destroy` call it with a deadline
+    /// that never passes, `Deadline::start(None)`) when the cost does.
+    fn destroy_within<R: Rng>(
+        &self,
+        solution: &S,
+        degree: f64,
+        rng: &mut R,
+        deadline: &Deadline,
+    ) -> Option<S> {
+        let _ = deadline;
+        Some(self.destroy(solution, degree, rng))
+    }
 }
 
 /// A repair operator reconstructs a (partially destroyed) solution.
@@ -46,6 +69,19 @@ pub trait RepairOperator<S>: Send + Sync {
     ///
     /// Returns a complete (repaired) solution.
     fn repair<R: Rng>(&self, solution: &S, rng: &mut R) -> S;
+
+    /// Repairs a partially destroyed solution, giving up when `deadline` passes.
+    ///
+    /// The runner calls this, not [`repair`](Self::repair), for the reason given at
+    /// [`DestroyOperator::destroy_within`]: a repair that inserts one element at a time
+    /// over a large instance can run far past the budget. Returns `None` when the deadline
+    /// passed before the solution was complete.
+    ///
+    /// The default ignores the deadline; override it when the cost grows with the instance.
+    fn repair_within<R: Rng>(&self, solution: &S, rng: &mut R, deadline: &Deadline) -> Option<S> {
+        let _ = deadline;
+        Some(self.repair(solution, rng))
+    }
 }
 
 /// Defines an ALNS optimization problem.

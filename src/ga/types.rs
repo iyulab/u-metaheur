@@ -152,6 +152,25 @@ pub trait GaProblem: Send + Sync {
     /// The default implementation is a no-op.
     fn mutate<R: Rng>(&self, _individual: &mut Self::Individual, _rng: &mut R) {}
 
+    /// Mutates an individual in place, cutting the work short when `deadline` passes.
+    ///
+    /// The runner calls this, not [`mutate`](Self::mutate): a mutation that is a local
+    /// search over a large instance can take longer than the whole budget, and the runner
+    /// looks at the deadline only between offspring. An individual left half-improved is
+    /// still a valid individual.
+    ///
+    /// The default ignores the deadline; override it (and let `mutate` call it with
+    /// `Deadline::start(None)`) when the cost grows with the instance.
+    fn mutate_within<R: Rng>(
+        &self,
+        individual: &mut Self::Individual,
+        rng: &mut R,
+        deadline: &Deadline,
+    ) {
+        let _ = deadline;
+        self.mutate(individual, rng);
+    }
+
     /// Called at the end of each generation with the current best fitness.
     ///
     /// Useful for logging, adaptive parameter control, or external
