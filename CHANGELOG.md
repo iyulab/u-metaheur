@@ -10,6 +10,8 @@ Maintained from 0.2.1 onward; earlier entries list release dates only (see git h
 
 ### Added
 
+- `Deadline::remaining_ms`: what is left of the budget (0 once spent, `None` without a limit), for a stage that
+  runs the rest of a limit on a clock of its own.
 - `DestroyOperator::destroy_within`, `RepairOperator::repair_within` and `GaProblem::mutate_within`: the
   same operation with the run's `Deadline`, for an operator whose single call can outlast the whole time limit on a
   large instance. `destroy_within` and `repair_within` return `None` when the deadline passed before they finished

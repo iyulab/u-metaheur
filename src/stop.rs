@@ -98,6 +98,10 @@ mod tests {
 ///
 /// assert!(!Deadline::start(None).passed());
 /// assert!(!Deadline::start(Some(60_000)).passed());
+/// ///
+/// assert_eq!(Deadline::start(None).remaining_ms(), None);
+/// assert!(Deadline::start(Some(60_000)).remaining_ms().unwrap() > 59_000);
+/// assert_eq!(Deadline::start(Some(0)).remaining_ms(), Some(0));
 /// ```
 #[derive(Debug, Clone, Copy)]
 pub struct Deadline {
@@ -118,5 +122,14 @@ impl Deadline {
     pub fn passed(&self) -> bool {
         self.limit_ms
             .is_some_and(|ms| self.start.elapsed().as_millis() >= u128::from(ms))
+    }
+
+    /// What is left of the budget in milliseconds, `None` when there is no limit (0 once it is
+    /// spent): the limit to give a stage that runs the rest of the budget on its own clock.
+    pub fn remaining_ms(&self) -> Option<u64> {
+        self.limit_ms.map(|ms| {
+            let spent = u64::try_from(self.start.elapsed().as_millis()).unwrap_or(u64::MAX);
+            ms.saturating_sub(spent)
+        })
     }
 }
