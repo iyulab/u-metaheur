@@ -40,7 +40,12 @@ use std::ops::Bound::{Excluded, Included, Unbounded};
 /// temperature reaches `min_temperature` after `ln(min / initial) / ln(rate)`
 /// iterations, so pair them (`rate = (min / initial)^(1 / max_iterations)` ends
 /// the schedule with the budget); a rate that leaves the run near its start for
-/// the whole budget is a random walk to the last iteration.
+/// the whole budget is a random walk to the last iteration. With a
+/// [`time_limit_ms`](Self::time_limit_ms) the temperature is also held to the schedule
+/// `initial * (min / initial)^(spent / limit)`, the lower of the two at every iteration: a run
+/// that the clock stops cools to `min_temperature` by the deadline whatever its rate and
+/// `max_iterations` (a run limited by time alone needs no estimate of how many iterations fit).
+/// Without a limit the iteration rate alone decides, and a seeded run is reproducible.
 ///
 /// # References
 ///
@@ -111,7 +116,9 @@ pub struct AlnsConfig {
     pub seed: Option<u64>,
     /// Wall-clock budget in milliseconds: the run stops once it is spent and
     /// returns the best solution found by then (`StopReason::TimeLimit`).
-    /// `None` (the default) for no limit.
+    /// `None` (the default) for no limit. With a limit the temperature also follows the clock:
+    /// it is never warmer than a geometric schedule that reaches `min_temperature` exactly when
+    /// the budget ends, so a run bounded by time cools as one bounded by iterations does.
     pub time_limit_ms: Option<u64>,
 }
 

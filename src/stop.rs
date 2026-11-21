@@ -102,6 +102,10 @@ mod tests {
 /// assert_eq!(Deadline::start(None).remaining_ms(), None);
 /// assert!(Deadline::start(Some(60_000)).remaining_ms().unwrap() > 59_000);
 /// assert_eq!(Deadline::start(Some(0)).remaining_ms(), Some(0));
+///
+/// assert_eq!(Deadline::start(None).elapsed_fraction(), None);
+/// assert!(Deadline::start(Some(60_000)).elapsed_fraction().unwrap() < 0.01);
+/// assert_eq!(Deadline::start(Some(0)).elapsed_fraction(), Some(1.0));
 /// ```
 #[derive(Debug, Clone, Copy)]
 pub struct Deadline {
@@ -130,6 +134,17 @@ impl Deadline {
         self.limit_ms.map(|ms| {
             let spent = u64::try_from(self.start.elapsed().as_millis()).unwrap_or(u64::MAX);
             ms.saturating_sub(spent)
+        })
+    }
+
+    /// The share of the budget that is spent, in `[0, 1]` (1 once it is spent), `None` when there
+    /// is no limit: the position on a schedule that has to end exactly when the time does.
+    pub fn elapsed_fraction(&self) -> Option<f64> {
+        self.limit_ms.map(|ms| {
+            if ms == 0 {
+                return 1.0;
+            }
+            (self.start.elapsed().as_secs_f64() * 1000.0 / ms as f64).min(1.0)
         })
     }
 }

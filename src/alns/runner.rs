@@ -201,7 +201,8 @@ impl AlnsRunner {
             ),
         };
         let min_temperature = config.min_temperature * scale;
-        let mut temperature = config.initial_temperature * scale;
+        let initial_temperature = config.initial_temperature * scale;
+        let mut temperature = initial_temperature;
         let mut improvements = 0usize;
         let mut stop_reason = StopReason::IterationLimit;
         let mut iterations = config.max_iterations;
@@ -285,8 +286,18 @@ impl AlnsRunner {
             destroy_stats[d_idx].record(score);
             repair_stats[r_idx].record(score);
 
-            // Cool down
-            temperature = (temperature * config.cooling_rate).max(min_temperature);
+            // Cool down: by the iteration rate, and no warmer than the clock allows when the run
+            // has a time limit -- the temperature then reaches its floor when the time ends, as it
+            // does when the iterations end, whichever limit comes first.
+            temperature *= config.cooling_rate;
+            if let Some(spent) = deadline.elapsed_fraction() {
+                temperature = temperature.min(clock_temperature(
+                    initial_temperature,
+                    min_temperature,
+                    spent,
+                ));
+            }
+            temperature = temperature.max(min_temperature);
 
             // End-of-segment weight update
             if (iteration + 1) % config.segment_length == 0 {
@@ -325,6 +336,12 @@ impl AlnsRunner {
             cost_history,
         })
     }
+}
+
+/// The temperature on a geometric schedule from `initial` to `floor` that is `spent` of the way
+/// through its time (`spent` in `[0, 1]`).
+fn clock_temperature(initial: f64, floor: f64, spent: f64) -> f64 {
+    initial * (floor / initial).powf(spent)
 }
 
 #[cfg(test)]
@@ -842,5 +859,76 @@ mod tests {
             "expected cost < 10, got {}",
             result.best_cost
         );
+    }
+
+    /// With a time limit and a rate that leaves the iteration schedule near its start for
+    /// the whole run (the budget is time, the iteration cap is out of reach), the temperature
+    /// still ends at its floor when the time does -- not a random walk to the deadline.
+    #[test]
+    fn test_alns_time_limit_cools_the_temperature_to_its_floor() {
+        let problem = SubsetProblem { n: 20 };
+        let destroy_ops = [RandomDestroy];
+        let repair_ops = [GreedyRepair];
+        let config = AlnsConfig::default()
+            .with_max_iterations(usize::MAX)
+            .with_temperature(1.0, 0.999_999_999, 0.001)
+            .with_time_limit_ms(100)
+            .with_seed(42);
+        let result = AlnsRunner::run(&problem, &destroy_ops, &repair_ops, &config).unwrap();
+        assert_eq!(result.stop_reason, StopReason::TimeLimit);
+        // Two thirds of the way through the time would already leave 0.01.
+        assert!(
+            result.final_temperature < 0.01,
+            "{}",
+            result.final_temperature
+        );
+        assert!(result.final_temperature >= 0.001);
+    }
+
+    /// Without a time limit the schedule is the iteration rate alone.
+    #[test]
+    fn test_alns_without_a_time_limit_cools_by_the_iteration_rate_alone() {
+        let problem = SubsetProblem { n: 20 };
+        let destroy_ops = [RandomDestroy];
+        let repair_ops = [GreedyRepair];
+        let config = AlnsConfig::default()
+            .with_max_iterations(100)
+            .with_temperature(1.0, 0.99, 0.001)
+            .with_seed(42);
+        let result = AlnsRunner::run(&problem, &destroy_ops, &repair_ops, &config).unwrap();
+        assert_eq!(result.stop_reason, StopReason::IterationLimit);
+        assert!((result.final_temperature - 0.99f64.powi(100)).abs() < 1e-9);
+    }
+
+    /// A limit the run does not come near leaves a seeded run as it is without the limit.
+    #[test]
+    fn test_alns_a_loose_time_limit_leaves_a_seeded_run_unchanged() {
+        let problem = SubsetProblem { n: 20 };
+        let destroy_ops = [RandomDestroy];
+        let repair_ops = [GreedyRepair];
+        let base = AlnsConfig::default()
+            .with_max_iterations(200)
+            .with_temperature(1.0, 0.99, 0.001)
+            .with_seed(7);
+        let free = AlnsRunner::run(&problem, &destroy_ops, &repair_ops, &base).unwrap();
+        let limited = AlnsRunner::run(
+            &problem,
+            &destroy_ops,
+            &repair_ops,
+            &base.clone().with_time_limit_ms(600_000),
+        )
+        .unwrap();
+        assert_eq!(limited.stop_reason, StopReason::IterationLimit);
+        assert_eq!(limited.best_cost, free.best_cost);
+        assert_eq!(limited.final_temperature, free.final_temperature);
+        assert_eq!(limited.cost_history, free.cost_history);
+    }
+
+    /// The clock schedule starts at the initial temperature and ends at the floor.
+    #[test]
+    fn test_clock_temperature_runs_from_the_initial_to_the_floor() {
+        assert_eq!(clock_temperature(2.0, 0.02, 0.0), 2.0);
+        assert!((clock_temperature(2.0, 0.02, 1.0) - 0.02).abs() < 1e-12);
+        assert!((clock_temperature(2.0, 0.02, 0.5) - 0.2).abs() < 1e-12);
     }
 }

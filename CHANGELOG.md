@@ -10,6 +10,8 @@ Maintained from 0.2.1 onward; earlier entries list release dates only (see git h
 
 ### Added
 
+- `Deadline::elapsed_fraction`: the share of the budget that is spent, in `[0, 1]` (`None` without a limit), for a
+  schedule that has to end exactly when the time does.
 - `Deadline::remaining_ms`: what is left of the budget (0 once spent, `None` without a limit), for a stage that
   runs the rest of a limit on a clock of its own.
 - `DestroyOperator::destroy_within`, `RepairOperator::repair_within` and `GaProblem::mutate_within`: the
@@ -20,6 +22,12 @@ Maintained from 0.2.1 onward; earlier entries list release dates only (see git h
 
 ### Changed
 
+- Behaviour change: an `AlnsRunner` run with a `time_limit_ms` cools along the clock as well as by iterations: the
+  temperature is the lower of the iteration schedule and a geometric schedule that reaches `min_temperature` when the
+  budget ends. Before, a time-limited run with a slow `cooling_rate` or an out-of-reach `max_iterations` stayed near its
+  initial temperature to the deadline (a random walk that only remembers the best) and returned a clearly worse solution
+  than the same run given an iteration budget that fits. A seeded run without a time limit is unchanged, and so is one
+  whose limit is far from reached.
 - Requires u-numflow 0.17.
 
 ### Fixed
