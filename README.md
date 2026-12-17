@@ -78,10 +78,10 @@ assert!((result.best - 3.0).abs() < 0.1);
 
 ```toml
 [dependencies]
-u-metaheur = "0.19"
+u-metaheur = "0.20"
 
 # with serde support
-u-metaheur = { version = "0.19", features = ["serde"] }
+u-metaheur = { version = "0.20", features = ["serde"] }
 ```
 
 ## Build & Test

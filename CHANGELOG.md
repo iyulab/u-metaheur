@@ -8,6 +8,8 @@ Maintained from 0.2.1 onward; earlier entries list release dates only (see git h
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-17
+
 ### Added
 
 - `Deadline::elapsed_fraction`: the share of the budget that is spent, in `[0, 1]` (`None` without a limit), for a
