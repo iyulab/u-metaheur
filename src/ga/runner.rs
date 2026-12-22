@@ -170,7 +170,12 @@ impl GaRunner {
 
                 // Crossover
                 let children = if rng.random_range(0.0..1.0) < config.crossover_rate {
-                    problem.crossover(&population[p1_idx], &population[p2_idx], &mut rng)
+                    problem.crossover_within(
+                        &population[p1_idx],
+                        &population[p2_idx],
+                        &mut rng,
+                        &deadline,
+                    )
                 } else {
                     vec![population[p1_idx].clone()]
                 };
@@ -1000,6 +1005,56 @@ mod tests {
 
         let start = std::time::Instant::now();
         let result = GaRunner::run(&SlowMutation(OneMaxProblem { n: 20 }), &config).unwrap();
+        let elapsed = start.elapsed();
+
+        assert_eq!(result.stop_reason, StopReason::TimeLimit);
+        assert!(elapsed.as_millis() < 400, "{elapsed:?}");
+    }
+
+    /// OneMax whose crossover improves its child for a whole second unless its
+    /// deadline stops it, as [`SlowMutation`]'s mutation does.
+    struct SlowCrossover(OneMaxProblem);
+
+    impl GaProblem for SlowCrossover {
+        type Individual = BitString;
+        fn create_individual<R: Rng>(&self, rng: &mut R) -> BitString {
+            self.0.create_individual(rng)
+        }
+        fn evaluate(&self, ind: &BitString) -> f64 {
+            self.0.evaluate(ind)
+        }
+        fn crossover_within<R: Rng>(
+            &self,
+            parent1: &BitString,
+            _parent2: &BitString,
+            _rng: &mut R,
+            deadline: &crate::stop::Deadline,
+        ) -> Vec<BitString> {
+            for _ in 0..200 {
+                if deadline.passed() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            vec![parent1.clone()]
+        }
+    }
+
+    /// ... and the problem's crossover, where a memetic algorithm improves its
+    /// children.
+    #[test]
+    fn test_time_limit_reaches_the_crossover() {
+        let config = GaConfig::default()
+            .with_population_size(10)
+            .with_max_generations(100)
+            .with_crossover_rate(1.0)
+            .with_stagnation_limit(0)
+            .with_time_limit_ms(50)
+            .with_seed(42)
+            .with_parallel(false);
+
+        let start = std::time::Instant::now();
+        let result = GaRunner::run(&SlowCrossover(OneMaxProblem { n: 20 }), &config).unwrap();
         let elapsed = start.elapsed();
 
         assert_eq!(result.stop_reason, StopReason::TimeLimit);

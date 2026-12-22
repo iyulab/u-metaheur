@@ -8,6 +8,12 @@ Maintained from 0.2.1 onward; earlier entries list release dates only (see git h
 
 ## [Unreleased]
 
+### Added
+
+- `GaProblem::crossover_within`: `crossover` with the run's `Deadline`, for a crossover that improves its children by a
+  local search -- one child can outlast the whole time limit on a large instance. The runner calls it; the default
+  calls `crossover`, so nothing changes for a problem that does not override it.
+
 ### Changed
 
 - WebAssembly refusals name one place one way, whatever the reason: a NaN or infinity in `nodes` is refused at

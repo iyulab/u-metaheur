@@ -147,6 +147,27 @@ pub trait GaProblem: Send + Sync {
         vec![parent1.clone()]
     }
 
+    /// Recombines two parents, cutting the work short when `deadline` passes.
+    ///
+    /// The runner calls this, not [`crossover`](Self::crossover): a memetic
+    /// algorithm improves each child by a local search as it is made, and on a
+    /// large instance one child can take longer than the whole budget, which
+    /// the runner looks at only between offspring. A child left half-improved
+    /// is still a valid individual.
+    ///
+    /// The default ignores the deadline; override it (and let `crossover` call
+    /// it with `Deadline::start(None)`) when the cost grows with the instance.
+    fn crossover_within<R: Rng>(
+        &self,
+        parent1: &Self::Individual,
+        parent2: &Self::Individual,
+        rng: &mut R,
+        deadline: &Deadline,
+    ) -> Vec<Self::Individual> {
+        let _ = deadline;
+        self.crossover(parent1, parent2, rng)
+    }
+
     /// Mutates an individual in place.
     ///
     /// The default implementation is a no-op.
