@@ -8,6 +8,11 @@ Maintained from 0.2.1 onward; earlier entries list release dates only (see git h
 
 ## [Unreleased]
 
+### Changed
+
+- WebAssembly refusals name one place one way, whatever the reason: a NaN or infinity in `nodes` is refused at
+  `nodes[1]`, as a value of the wrong type there already was, instead of `config.nodes[1]`.
+
 ## [0.20.0] - 2026-12-17
 
 ### Added

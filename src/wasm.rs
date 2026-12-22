@@ -257,8 +257,8 @@ fn to_js<T: Serialize>(value: &T) -> Result<JsValue, JsValue> {
 /// the wrong type. [`find_non_finite`] looks before that happens, so the
 /// refusal names the real reason and the place.
 struct NonFinite {
-    /// The argument's name, then `.key` and `[i]` steps down to the array or
-    /// field that holds the number.
+    /// Where the number sits: `.key` and `[i]` steps down from the request's own
+    /// field, to the array or field that holds it.
     parameter: String,
     /// The number's position, when it is an array element.
     index: Option<usize>,
@@ -284,6 +284,16 @@ impl NonFinite {
     /// `parameter` and `index` (`null` when the number is not an array element).
     fn fields(&self) -> serde_json::Value {
         serde_json::json!({ "parameter": self.parameter, "index": self.index })
+    }
+}
+
+/// The name of the field `key` of the object at `path`; at the root, the
+/// request's own field.
+fn field_path(path: &str, key: &str) -> String {
+    if path.is_empty() {
+        key.to_string()
+    } else {
+        format!("{path}.{key}")
     }
 }
 
@@ -324,7 +334,7 @@ fn find_non_finite(value: &JsValue, parameter: &str, allow_nan: bool) -> Option<
     for entry in js_sys::Object::entries(object).iter() {
         let pair: js_sys::Array = wasm_bindgen::JsCast::unchecked_into(entry);
         let key = pair.get(0).as_string().unwrap_or_default();
-        let inner = find_non_finite(&pair.get(1), &format!("{parameter}.{key}"), allow_nan);
+        let inner = find_non_finite(&pair.get(1), &field_path(parameter, &key), allow_nan);
         if inner.is_some() {
             return inner;
         }
@@ -342,7 +352,12 @@ fn from_js<T: serde::de::DeserializeOwned>(value: JsValue, param: &str) -> Resul
              pass the value directly, not JSON.stringify(...)"
         )));
     }
-    if let Some(found) = find_non_finite(&value, param, false) {
+    // `config` is the request: a place in it is named from its own fields, as
+    // [`failure_site`] names it.
+    if let Some(mut found) = find_non_finite(&value, "", false) {
+        if found.parameter.is_empty() {
+            found.parameter.push_str(param);
+        }
         return Err(js_err(WireError::new(
             Code::ValueNotFinite,
             found.message(),
@@ -398,18 +413,14 @@ fn failure_site(param: &str, path: &serde_path_to_error::Path) -> (String, Optio
         match segment {
             Segment::Seq { index } => name.push_str(&format!("[{index}]")),
             Segment::Map { key } | Segment::Enum { variant: key } => {
-                if !name.is_empty() {
-                    name.push('.');
-                }
-                name.push_str(key);
+                name = field_path(&name, key);
             }
             Segment::Unknown => name.push_str(".?"),
         }
     }
-    // A top-level array argument (`data[1][2]`) or a failure at the root
-    // (a missing field) is named by the argument itself.
-    if name.is_empty() || name.starts_with('[') {
-        name.insert_str(0, param);
+    // A failure at the root (a missing field) is named by the argument itself.
+    if name.is_empty() {
+        name.push_str(param);
     }
     (name, index)
 }

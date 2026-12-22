@@ -61,14 +61,14 @@ for (const run of [m.run_ga, m.run_sa]) {
   ok(isRefusal(e, 'parameter_out_of_range') && e.parameter === 'time_limit_ms' && e.min === 1 && e.max === null && e.got === 0,
     `${run.name}: time_limit_ms 0: ${JSON.stringify(e)} ${e}`)
   e = refusal(() => run({ nodes: [[0, 0], [NaN, 0], [1, 1]] }))
-  ok(isRefusal(e, 'value_not_finite') && e.parameter === 'config.nodes[1]' && e.index === 0,
+  ok(isRefusal(e, 'value_not_finite') && e.parameter === 'nodes[1]' && e.index === 0,
     `${run.name}: NaN coordinate: ${JSON.stringify(e)} ${e}`)
   e = refusal(() => run({ nodes: [[0, 0], [1, Infinity], [1, 1]] }))
   ok(isRefusal(e, 'value_not_finite'), `${run.name}: infinite coordinate: ${JSON.stringify(e)} ${e}`)
   e = refusal(() => run({ nodes, no_such_option: 1 }))
   ok(isRefusal(e, 'malformed_input'), `${run.name}: unknown key: ${JSON.stringify(e)} ${e}`)
   e = refusal(() => run({ nodes: [[0, 0], [1, null], [1, 1]] }))
-  ok(isRefusal(e, 'malformed_input') && typeof e.parameter === 'string' && e.parameter.includes('nodes'),
+  ok(isRefusal(e, 'malformed_input') && e.parameter === 'nodes[1]' && e.index === 1,
     `${run.name}: null coordinate is not read as 0: ${JSON.stringify(e)} ${e}`)
   e = refusal(() => run(JSON.stringify({ nodes })))
   ok(isRefusal(e, 'malformed_input'), `${run.name}: a JSON string: ${JSON.stringify(e)} ${e}`)
