@@ -250,6 +250,7 @@ impl AlnsRunner {
                 iterations = iteration;
                 break;
             };
+            let candidate = problem.improve(candidate, &current, &deadline);
             let candidate_cost = problem.cost(&candidate);
 
             // Determine score and acceptance
@@ -922,6 +923,54 @@ mod tests {
         assert_eq!(limited.best_cost, free.best_cost);
         assert_eq!(limited.final_temperature, free.final_temperature);
         assert_eq!(limited.cost_history, free.cost_history);
+    }
+
+    /// [`SubsetProblem`] with a local search that fills the subset and counts its calls.
+    struct Filled {
+        inner: SubsetProblem,
+        calls: std::sync::atomic::AtomicUsize,
+    }
+
+    impl AlnsProblem for Filled {
+        type Solution = Vec<bool>;
+
+        fn initial_solution<R: Rng>(&self, rng: &mut R) -> Vec<bool> {
+            self.inner.initial_solution(rng)
+        }
+
+        fn cost(&self, solution: &Vec<bool>) -> f64 {
+            self.inner.cost(solution)
+        }
+
+        fn improve(
+            &self,
+            mut candidate: Vec<bool>,
+            previous: &Vec<bool>,
+            _deadline: &crate::Deadline,
+        ) -> Vec<bool> {
+            assert_eq!(candidate.len(), previous.len());
+            self.calls
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            candidate.fill(true);
+            candidate
+        }
+    }
+
+    /// The local search runs once an iteration, on the candidate that is priced, and not on the
+    /// candidates the temperature is measured from.
+    #[test]
+    fn a_local_search_improves_every_candidate_and_no_calibration() {
+        let problem = Filled {
+            inner: SubsetProblem { n: 20 },
+            calls: std::sync::atomic::AtomicUsize::new(0),
+        };
+        let config = AlnsConfig::default().with_max_iterations(7).with_seed(3);
+        let with = AlnsRunner::run(&problem, &[RandomDestroy], &[GreedyRepair], &config).unwrap();
+        let without =
+            AlnsRunner::run(&problem.inner, &[RandomDestroy], &[GreedyRepair], &config).unwrap();
+        assert_eq!(problem.calls.into_inner(), 7);
+        assert_eq!(with.best_cost, -20.0);
+        assert_eq!(with.temperature_unit, without.temperature_unit);
     }
 
     /// The clock schedule starts at the initial temperature and ends at the floor.

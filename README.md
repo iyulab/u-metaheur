@@ -31,7 +31,7 @@ Each algorithm asks for one small trait from your domain:
 | GA | `ga::GaProblem` (+ `ga::Individual`) | create, evaluate, crossover and mutate individuals |
 | BRKGA | `brkga::BrkgaDecoder` | `decode(&[f64]) -> f64` — random keys to a cost |
 | SA | `sa::SaProblem` | an initial solution, its `cost`, a `neighbor` |
-| ALNS | `alns::AlnsProblem` + `DestroyOperator` / `RepairOperator` | a solution, its cost, destroy and repair moves |
+| ALNS | `alns::AlnsProblem` + `DestroyOperator` / `RepairOperator` | a solution, its cost, destroy and repair moves, and optionally a local search on every candidate |
 
 Every cost is minimised.
 

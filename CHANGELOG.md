@@ -13,6 +13,10 @@ Maintained from 0.2.1 onward; earlier entries list release dates only (see git h
 - `GaProblem::crossover_within`: `crossover` with the run's `Deadline`, for a crossover that improves its children by a
   local search -- one child can outlast the whole time limit on a large instance. The runner calls it; the default
   calls `crossover`, so nothing changes for a problem that does not override it.
+- `AlnsProblem::improve`: a local search on the candidate of an iteration, before it is priced and accepted or not, with
+  the solution the iteration started from and the run's `Deadline`. The candidates a calibrated temperature is measured
+  from do not go through it. The default returns the candidate, so nothing changes for a problem that does not override
+  it.
 
 ### Changed
 

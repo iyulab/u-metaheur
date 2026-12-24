@@ -121,4 +121,24 @@ pub trait AlnsProblem: Send + Sync {
 
     /// Computes the cost of a solution. Lower is better.
     fn cost(&self, solution: &Self::Solution) -> f64;
+
+    /// Improves a repaired solution before the runner prices it and decides whether to accept it
+    /// -- a local search over what the iteration changed, which `previous` (the solution the
+    /// iteration started from) tells.
+    ///
+    /// The runner calls this once an iteration. It does not call it for the candidates a
+    /// calibrated temperature is measured from: the temperature is a multiple of what destroying
+    /// and repairing costs, whether or not the problem has a local search. Stop and return the
+    /// solution as it stands when `deadline` passes.
+    ///
+    /// The default returns `candidate` as it is.
+    fn improve(
+        &self,
+        candidate: Self::Solution,
+        previous: &Self::Solution,
+        deadline: &Deadline,
+    ) -> Self::Solution {
+        let _ = (previous, deadline);
+        candidate
+    }
 }
