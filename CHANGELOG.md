@@ -8,6 +8,8 @@ Maintained from 0.2.1 onward; earlier entries list release dates only (see git h
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-24
+
 ### Added
 
 - `GaProblem::crossover_within`: `crossover` with the run's `Deadline`, for a crossover that improves its children by a
