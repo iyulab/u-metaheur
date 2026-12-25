@@ -8,6 +8,12 @@ Maintained from 0.2.1 onward; earlier entries list release dates only (see git h
 
 ## [Unreleased]
 
+### Changed
+
+- WebAssembly `run_ga` improves each child tour by a 2-opt descent among near nodes. On six TSPLIB instances of 51 to 442
+  cities the default run ends 0 to 0.6 % above the optimum on average; it was 12 to 25 %. A run with a seed gives
+  another tour than before.
+
 ### Documentation
 
 - The README lists the tabu search (`tabu`), the variable neighbourhood search (`vns`) and the `parallel` feature, and

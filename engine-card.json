@@ -37,7 +37,7 @@
   "operations": [
     {
       "id": "run_ga",
-      "summary": "A short closed tour through 2D points by a genetic algorithm: order crossover, swap mutation, tournament selection, a nearest-neighbour tour in the first population; returns the best tour, its length, the generations run and why it stopped.",
+      "summary": "A short closed tour through 2D points by a genetic algorithm: order crossover with a 2-opt descent on each child, swap mutation, tournament selection, a nearest-neighbour tour in the first population; returns the best tour, its length, the generations run and why it stopped.",
       "input": {
         "schema": "schemas/wasm.schema.json#/$defs/run_ga.input",
         "freshness_test": "src/wasm.rs::engine_card_tests::the_schemas_are_generated_from_the_binding_types"

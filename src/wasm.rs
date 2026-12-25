@@ -634,6 +634,129 @@ impl crate::ga::Individual for Tour {
 /// why they stopped.
 struct Tsp {
     nodes: Vec<[f64; 2]>,
+    /// The nearest nodes of each node, nearest first: the moves the GA's local
+    /// search tries. Empty for annealing, which does not use them.
+    near: Vec<Vec<usize>>,
+}
+
+impl Tsp {
+    /// How many near nodes the local search tries per node. An improving 2-opt
+    /// move adds an edge shorter than one it removes, and such edges join near
+    /// nodes (Bentley 1992; Johnson & McGeoch 1997).
+    const NEAR: usize = 10;
+
+    fn for_annealing(nodes: Vec<[f64; 2]>) -> Self {
+        Self {
+            nodes,
+            near: Vec::new(),
+        }
+    }
+
+    fn for_local_search(nodes: Vec<[f64; 2]>) -> Self {
+        let near = (0..nodes.len())
+            .map(|a| {
+                let mut others: Vec<usize> = (0..nodes.len()).filter(|&b| b != a).collect();
+                let closer = |&b: &usize, &c: &usize| {
+                    node_dist(&nodes[a], &nodes[b])
+                        .total_cmp(&node_dist(&nodes[a], &nodes[c]))
+                        .then(b.cmp(&c))
+                };
+                if others.len() > Self::NEAR {
+                    others.select_nth_unstable_by(Self::NEAR - 1, closer);
+                    others.truncate(Self::NEAR);
+                }
+                others.sort_by(closer);
+                others
+            })
+            .collect();
+        Self { nodes, near }
+    }
+
+    /// 2-opt descent: replaces two edges of the tour by two shorter ones while
+    /// some pair among the near nodes allows it, or until `deadline`. A node is
+    /// looked at again only after an edge at it changed.
+    fn two_opt(&self, order: &mut [usize], deadline: &crate::stop::Deadline) {
+        let n = order.len();
+        if n < 4 {
+            return;
+        }
+        let d = |a: usize, b: usize| node_dist(&self.nodes[a], &self.nodes[b]);
+        let mut at = vec![0_usize; n];
+        for (i, &node) in order.iter().enumerate() {
+            at[node] = i;
+        }
+        let mut waiting = vec![true; n];
+        let mut queue: std::collections::VecDeque<usize> = order.iter().copied().collect();
+        let mut looked = 0_usize;
+        while let Some(a) = queue.pop_front() {
+            waiting[a] = false;
+            // The clock is read once per 32 nodes: a read costs more than a node.
+            looked += 1;
+            if looked % 32 == 0 && deadline.passed() {
+                return;
+            }
+            'node: loop {
+                for forward in [true, false] {
+                    let next = |i: usize| {
+                        order[if forward {
+                            (i + 1) % n
+                        } else {
+                            (i + n - 1) % n
+                        }]
+                    };
+                    let b = next(at[a]);
+                    let ab = d(a, b);
+                    for &c in &self.near[a] {
+                        let ac = d(a, c);
+                        if ac >= ab {
+                            break;
+                        }
+                        let e = next(at[c]);
+                        let change = ac + d(b, e) - ab - d(c, e);
+                        // Longer than rounding can make a move look better.
+                        if change < -1e-10 * (ab + d(c, e)) {
+                            // Forward, a-b ... c-e becomes a-c ... b-e; backward
+                            // the mirror image.
+                            let (first, last) = if forward {
+                                (at[b], at[c])
+                            } else {
+                                (at[c], at[b])
+                            };
+                            reverse_run(order, &mut at, first, last);
+                            for node in [a, b, c, e] {
+                                if !waiting[node] {
+                                    waiting[node] = true;
+                                    queue.push_back(node);
+                                }
+                            }
+                            continue 'node;
+                        }
+                    }
+                }
+                break;
+            }
+        }
+    }
+}
+
+/// Reverses the cyclic run of positions `first..=last` of a tour -- or the rest
+/// of the tour, which is the same cycle, when that is shorter -- keeping `at`,
+/// the position of each node.
+fn reverse_run(order: &mut [usize], at: &mut [usize], first: usize, last: usize) {
+    let n = order.len();
+    let inside = (last + n - first) % n + 1;
+    let (mut i, mut j, len) = if 2 * inside <= n {
+        (first, last, inside)
+    } else {
+        ((last + 1) % n, (first + n - 1) % n, n - inside)
+    };
+    for _ in 0..len / 2 {
+        order.swap(i, j);
+        at[order[i]] = i;
+        at[order[j]] = j;
+        i = (i + 1) % n;
+        j = (j + n - 1) % n;
+    }
 }
 
 impl crate::ga::GaProblem for Tsp {
@@ -662,12 +785,27 @@ impl crate::ga::GaProblem for Tsp {
     }
 
     fn crossover<R: rand::Rng>(&self, a: &Tour, b: &Tour, rng: &mut R) -> Vec<Tour> {
+        self.crossover_within(a, b, rng, &crate::stop::Deadline::start(None))
+    }
+
+    /// Order crossover, each child improved by a 2-opt descent: recombining
+    /// orders alone leaves tours a plain descent improves at once.
+    fn crossover_within<R: rand::Rng>(
+        &self,
+        a: &Tour,
+        b: &Tour,
+        rng: &mut R,
+        deadline: &crate::stop::Deadline,
+    ) -> Vec<Tour> {
         let (c, d) = crate::ga::operators::order_crossover(&a.order, &b.order, rng);
         [c, d]
             .into_iter()
-            .map(|order| Tour {
-                order,
-                length: f64::INFINITY,
+            .map(|mut order| {
+                self.two_opt(&mut order, deadline);
+                Tour {
+                    order,
+                    length: f64::INFINITY,
+                }
             })
             .collect()
     }
@@ -806,8 +944,9 @@ struct GaResult {
 }
 
 /// Runs the crate's genetic algorithm ([`crate::ga::GaRunner`]) on the
-/// travelling-salesman tour over `nodes`: order crossover, swap mutation,
-/// tournament selection, a nearest-neighbour tour in the first population.
+/// travelling-salesman tour over `nodes`: order crossover with a 2-opt descent
+/// on each child, swap mutation, tournament selection, a nearest-neighbour tour
+/// in the first population.
 ///
 /// # Arguments
 /// `config` — native JS object with fields:
@@ -858,9 +997,7 @@ fn solve_ga(config: GaConfig) -> Result<GaResult, WireError> {
     if let Some(ms) = time_limit {
         runner_config = runner_config.with_time_limit_ms(ms);
     }
-    let problem = Tsp {
-        nodes: config.nodes,
-    };
+    let problem = Tsp::for_local_search(config.nodes);
     let result = crate::ga::GaRunner::run(&problem, &runner_config).map_err(runner_refused)?;
 
     Ok(GaResult {
@@ -999,8 +1136,8 @@ fn anneal(
     if let Some(ms) = time_limit {
         runner_config = runner_config.with_time_limit_ms(ms);
     }
-    let result =
-        crate::sa::SaRunner::run(&Tsp { nodes }, &runner_config).map_err(runner_refused)?;
+    let result = crate::sa::SaRunner::run(&Tsp::for_annealing(nodes), &runner_config)
+        .map_err(runner_refused)?;
     Ok(SaResult {
         best_distance: result.best_cost,
         best_tour: result.best,
@@ -1114,9 +1251,7 @@ mod tests {
     #[test]
     fn the_ga_is_reproducible_from_a_seed() {
         use crate::ga::{GaConfig as Runner, GaRunner};
-        let problem = Tsp {
-            nodes: make_nodes(),
-        };
+        let problem = Tsp::for_local_search(make_nodes());
         let config = Runner::default()
             .with_population_size(20)
             .with_max_generations(30)
@@ -1582,9 +1717,7 @@ mod solver_oracle_tests {
             )
             .expect("sa");
             let direct = crate::sa::SaRunner::run(
-                &Tsp {
-                    nodes: nodes.clone(),
-                },
+                &Tsp::for_annealing(nodes.clone()),
                 &crate::sa::SaConfig::default()
                     .with_initial_temperature(t)
                     .with_min_temperature(f64::MIN_POSITIVE.min(t / 2.0))
@@ -1596,5 +1729,125 @@ mod solver_oracle_tests {
             .expect("run");
             assert_eq!(wire.best_tour, direct.best, "initial_temp {t}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tour_local_search_tests {
+    use super::{node_dist, reverse_run, solve_ga, tour_distance, GaConfig, Tsp};
+    use crate::stop::Deadline;
+
+    /// `n` scattered points, the same for the same seed.
+    fn scattered(n: usize, seed: u64) -> Vec<[f64; 2]> {
+        let mut state = seed;
+        let mut next = || {
+            state = state * 48_271 % 2_147_483_647;
+            state as f64 / 2_147_483_647.0
+        };
+        (0..n).map(|_| [next(), next()]).collect()
+    }
+
+    fn is_tour(order: &[usize]) -> bool {
+        let mut sorted = order.to_vec();
+        sorted.sort_unstable();
+        sorted.into_iter().eq(0..order.len())
+    }
+
+    #[test]
+    fn reversing_a_run_gives_the_two_opt_cycle() {
+        // Every run of every length, across the end of the array too: the
+        // cycle is the one that reversing the run in place gives.
+        let edges = |order: &[usize]| {
+            let n = order.len();
+            let mut e: Vec<_> = (0..n)
+                .map(|i| (order[i], order[(i + 1) % n]))
+                .map(|(a, b)| (a.min(b), a.max(b)))
+                .collect();
+            e.sort_unstable();
+            e
+        };
+        let n = 9;
+        for first in 0..n {
+            for length in 1..n {
+                let last = (first + length - 1) % n;
+                let mut order: Vec<usize> = (0..n).collect();
+                let mut at = order.clone();
+                reverse_run(&mut order, &mut at, first, last);
+                let mut rotated: Vec<usize> = (0..n).map(|i| (first + i) % n).collect();
+                rotated[..length].reverse();
+                assert_eq!(edges(&order), edges(&rotated), "{first}..={last}");
+                assert!(order.iter().enumerate().all(|(i, &node)| at[node] == i));
+            }
+        }
+    }
+
+    #[test]
+    fn two_opt_leaves_no_improving_move_among_near_nodes() {
+        // With as many nodes as the neighbour lists hold, "near" is every node.
+        let problem = Tsp::for_local_search(scattered(Tsp::NEAR + 1, 5));
+        let n = problem.nodes.len();
+        let mut order: Vec<usize> = (0..n).collect();
+        let before = tour_distance(&order, &problem.nodes);
+        problem.two_opt(&mut order, &Deadline::start(None));
+        assert!(is_tour(&order));
+        assert!(tour_distance(&order, &problem.nodes) < before);
+        let d = |a: usize, b: usize| node_dist(&problem.nodes[a], &problem.nodes[b]);
+        for i in 0..n {
+            for j in i + 2..n {
+                let (a, b, c, e) = (order[i], order[i + 1], order[j], order[(j + 1) % n]);
+                if a != e {
+                    assert!(d(a, c) + d(b, e) >= d(a, b) + d(c, e) - 1e-9);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn coincident_and_few_nodes_are_tours() {
+        for nodes in [
+            vec![[1.0, 1.0]; 30],
+            scattered(2, 1),
+            scattered(3, 1),
+            scattered(4, 1),
+        ] {
+            let n = nodes.len();
+            let config: GaConfig =
+                serde_json::from_value(serde_json::json!({ "nodes": nodes, "generations": 3 }))
+                    .expect("a config");
+            let result = solve_ga(config).map_err(|e| e.message).expect("a tour");
+            assert_eq!(result.best_tour.len(), n);
+            assert!(is_tour(&result.best_tour));
+        }
+    }
+
+    #[test]
+    fn a_short_run_finds_the_shortest_tour_of_a_grid() {
+        // An even grid of unit steps has a tour of one step per node.
+        let nodes: Vec<[f64; 2]> = (0..64)
+            .map(|i| [f64::from(i % 8), f64::from(i / 8)])
+            .collect();
+        let config: GaConfig = serde_json::from_value(serde_json::json!({
+            "nodes": nodes, "population_size": 30, "generations": 50, "seed": 1
+        }))
+        .expect("a config");
+        let result = solve_ga(config).map_err(|e| e.message).expect("a tour");
+        assert!(
+            (result.best_distance - 64.0).abs() < 1e-9,
+            "{}",
+            result.best_distance
+        );
+    }
+
+    #[test]
+    fn the_local_search_stops_at_the_deadline() {
+        let config: GaConfig = serde_json::from_value(serde_json::json!({
+            "nodes": scattered(2000, 3), "generations": 100_000, "time_limit_ms": 100
+        }))
+        .expect("a config");
+        let started = std::time::Instant::now();
+        let result = solve_ga(config).map_err(|e| e.message).expect("a tour");
+        assert_eq!(result.stop_reason, "time_limit");
+        assert!(is_tour(&result.best_tour));
+        assert!(started.elapsed().as_secs() < 10);
     }
 }

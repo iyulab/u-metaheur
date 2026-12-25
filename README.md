@@ -167,27 +167,30 @@ These two functions show the runners at work on a problem everyone knows; they
 are not a travelling-salesman solver. On six TSPLIB instances, mean excess over
 the optimal length in percent, five runs each (seeds 1 to 5):
 
-| Instance (cities) | nearest neighbour + 2-opt | `run_sa`, defaults | `run_sa`, 10^6 moves | `run_ga`, defaults | `run_ga`, 1000 generations |
-|---|---|---|---|---|---|
-| eil51 (51) | 4.1 | 4.4 | 0.8 | 11.8 | 8.5 |
-| berlin52 (52) | 6.9 | 7.2 | 0.5 | 15.6 | 13.9 |
-| kroA100 (100) | 6.8 | 12.8 | 1.2 | 16.9 | 14.5 |
-| ch150 (150) | 6.5 | 17.8 | 2.8 | 25.0 | 24.5 |
-| a280 (280) | 9.7 | 19.4 | 7.9 | 21.7 | 21.6 |
-| pcb442 (442) | 6.4 | 20.7 | 9.0 | 21.4 | 21.3 |
+| Instance (cities) | nearest neighbour + 2-opt | `run_ga`, defaults | `run_sa`, defaults | `run_sa`, 10^6 moves |
+|---|---|---|---|---|
+| eil51 (51) | 4.1 | 0.2 | 4.4 | 0.8 |
+| berlin52 (52) | 6.9 | 0.0 | 7.2 | 0.5 |
+| kroA100 (100) | 6.8 | 0.0 | 12.8 | 1.2 |
+| ch150 (150) | 6.5 | 0.0 | 17.8 | 2.8 |
+| a280 (280) | 9.7 | 0.0 | 19.4 | 7.9 |
+| pcb442 (442) | 6.4 | 0.6 | 20.7 | 9.0 |
 
 The first column is a plain local search (written for this table, not part of
-the package) from five start cities. The defaults are a short run: 5000 moves,
-or 200 generations of 100 tours. Annealing passes the local search up to 280
+the package) from five start cities. `run_ga` improves every child tour by the
+same kind of search among near cities, so its 200 generations of 100 tours
+recombine tours that are already good: that is what
+`GaProblem::crossover_within` is for. Recombining the orders alone, it ended
+12 to 25 % above the optimum, behind the plain search. `run_sa` with its
+defaults is a short run of 5000 moves; it passes the local search up to 280
 cities when it is given the moves and a `cooling_rate` that lasts as long --
-`{ iterations: 1e6, cooling_rate: Math.exp(-7 / 1e6) }`, at most about 3 s a run. The genetic
-algorithm recombines orders without improving them and stays behind it
-throughout: for a problem like this one, give `GaProblem::crossover_within` a
-local search, or use annealing.
+`{ iterations: 1e6, cooling_rate: Math.exp(-7 / 1e6) }`, at most about 3 s a run.
+The GA's default run is the longer of the two: about half a second at 442 cities
+compiled natively, longer in WebAssembly.
 
-Measured with version 0.21.0 from npm on Node, December 2026, AMD Ryzen 5 3500U,
-Windows 11; lengths are TSPLIB's (each edge rounded to a whole number) against
-its published optima.
+Measured on Node, December 2026, AMD Ryzen 5 3500U, Windows 11 (`run_ga` with the
+code after version 0.21.0, the rest with 0.21.0 from npm); lengths are TSPLIB's
+(each edge rounded to a whole number) against its published optima.
 
 `codes()` returns every refusal `code` the functions throw, with the fields that
 can come with it — `{ refusals: [{ code, fields }], violations: [] }` — built from
