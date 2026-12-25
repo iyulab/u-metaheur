@@ -8,6 +8,12 @@ Maintained from 0.2.1 onward; earlier entries list release dates only (see git h
 
 ## [Unreleased]
 
+### Documentation
+
+- The README lists the tabu search (`tabu`), the variable neighbourhood search (`vns`) and the `parallel` feature, and
+  shows how far `run_ga` and `run_sa` stay from the optimum on six TSPLIB instances, next to a plain 2-opt search.
+- `GaConfig::parallel` and `BrkgaConfig::parallel` say that they are read only with the `parallel` feature.
+
 ## [0.21.0] - 2026-12-24
 
 ### Added

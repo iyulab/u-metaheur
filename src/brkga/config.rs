@@ -51,6 +51,8 @@ pub struct BrkgaConfig {
     pub stagnation_limit: usize,
 
     /// Whether to decode chromosomes in parallel using rayon.
+    /// Read only with the crate's `parallel` feature; without it the run is
+    /// sequential whatever this says.
     pub parallel: bool,
 
     /// Random seed for reproducibility.

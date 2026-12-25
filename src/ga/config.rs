@@ -84,6 +84,8 @@ pub struct GaConfig {
     pub distinct_fitness: bool,
 
     /// Whether to evaluate individuals in parallel using rayon.
+    /// Read only with the crate's `parallel` feature; without it the run is
+    /// sequential whatever this says.
     pub parallel: bool,
 
     /// Random seed for reproducibility.

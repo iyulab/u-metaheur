@@ -19,6 +19,8 @@ u-metaheur provides generic implementations of common metaheuristic algorithms. 
 | `brkga` | BRKGA | Biased Random-Key GA — user implements only a decoder; all evolutionary mechanics are handled generically |
 | `sa` | Simulated Annealing | Single-solution trajectory optimization with pluggable cooling schedules |
 | `alns` | ALNS | Adaptive Large Neighborhood Search — destroy/repair operators with adaptive weight selection |
+| `tabu` | Tabu Search | Single-solution trajectory optimization with a short-term memory of moves it may not undo |
+| `vns` | Variable Neighborhood Search | Perturbs and improves a solution in one neighbourhood after another |
 | `cp` | Constraint Programming | Domain-agnostic modeling layer for constrained optimization with interval, integer, and boolean variables; an exact branch-and-bound solver for disjunctive scheduling models -- the job shop, flexible (an operation performed as one of its alternatives) or not, with release dates, deadlines and time lags -- propagating with edge finding |
 | `dispatching` | Dispatching | Generic priority rule composition engine for multi-rule item ranking |
 
@@ -31,6 +33,8 @@ Each algorithm asks for one small trait from your domain:
 | GA | `ga::GaProblem` (+ `ga::Individual`) | create, evaluate, crossover and mutate individuals |
 | BRKGA | `brkga::BrkgaDecoder` | `decode(&[f64]) -> f64` — random keys to a cost |
 | SA | `sa::SaProblem` | an initial solution, its `cost`, a `neighbor` |
+| Tabu Search | `tabu::TabuProblem` | an initial solution, its `cost`, the `neighbors` to choose from |
+| VNS | `vns::VnsProblem` | an initial solution, its `cost`, how to `shake` it in each neighbourhood, a `local_search` |
 | ALNS | `alns::AlnsProblem` + `DestroyOperator` / `RepairOperator` | a solution, its cost, destroy and repair moves, and optionally a local search on every candidate |
 
 Every cost is minimised.
@@ -73,6 +77,8 @@ assert!((result.best - 3.0).abs() < 0.1);
 ## Features
 
 - **`serde`** — Enable serde serialization for algorithm parameters
+- **`parallel`** — Evaluate a GA population and decode a BRKGA population on rayon's threads. Off by default; without
+  it `GaConfig::parallel` and `BrkgaConfig::parallel` have no effect and the runs are sequential
 
 ## Quick Start
 
@@ -95,8 +101,8 @@ cargo bench  # criterion benchmarks
 ## Dependencies
 
 - [u-numflow](https://github.com/iyulab/u-numflow) — Mathematical primitives (statistics, RNG)
-- `rand` 0.9 — Random number generation
-- `rayon` 1.10 — Parallel computation
+- `rand` 0.10 — Random number generation
+- `rayon` 1.10 — Parallel computation (optional, `parallel`)
 - `serde` 1.0 — Serialization (optional)
 
 ## License
@@ -154,6 +160,34 @@ the run returns the best tour found by then). `stop_reason` is
 the temperature cooled to nothing first. Every setting is optional except
 `nodes`, and a setting the function does not have is rejected rather than
 ignored.
+
+#### How good the tours are
+
+These two functions show the runners at work on a problem everyone knows; they
+are not a travelling-salesman solver. On six TSPLIB instances, mean excess over
+the optimal length in percent, five runs each (seeds 1 to 5):
+
+| Instance (cities) | nearest neighbour + 2-opt | `run_sa`, defaults | `run_sa`, 10^6 moves | `run_ga`, defaults | `run_ga`, 1000 generations |
+|---|---|---|---|---|---|
+| eil51 (51) | 4.1 | 4.4 | 0.8 | 11.8 | 8.5 |
+| berlin52 (52) | 6.9 | 7.2 | 0.5 | 15.6 | 13.9 |
+| kroA100 (100) | 6.8 | 12.8 | 1.2 | 16.9 | 14.5 |
+| ch150 (150) | 6.5 | 17.8 | 2.8 | 25.0 | 24.5 |
+| a280 (280) | 9.7 | 19.4 | 7.9 | 21.7 | 21.6 |
+| pcb442 (442) | 6.4 | 20.7 | 9.0 | 21.4 | 21.3 |
+
+The first column is a plain local search (written for this table, not part of
+the package) from five start cities. The defaults are a short run: 5000 moves,
+or 200 generations of 100 tours. Annealing passes the local search up to 280
+cities when it is given the moves and a `cooling_rate` that lasts as long --
+`{ iterations: 1e6, cooling_rate: Math.exp(-7 / 1e6) }`, at most about 3 s a run. The genetic
+algorithm recombines orders without improving them and stays behind it
+throughout: for a problem like this one, give `GaProblem::crossover_within` a
+local search, or use annealing.
+
+Measured with version 0.21.0 from npm on Node, December 2026, AMD Ryzen 5 3500U,
+Windows 11; lengths are TSPLIB's (each edge rounded to a whole number) against
+its published optima.
 
 `codes()` returns every refusal `code` the functions throw, with the fields that
 can come with it — `{ refusals: [{ code, fields }], violations: [] }` — built from
