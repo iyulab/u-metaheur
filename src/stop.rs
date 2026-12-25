@@ -67,21 +67,6 @@ impl StopReason {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn names_are_distinct_snake_case() {
-        let names: std::collections::HashSet<&str> =
-            StopReason::ALL.iter().map(|r| r.name()).collect();
-        assert_eq!(names.len(), StopReason::ALL.len());
-        for name in names {
-            assert!(name.chars().all(|c| c.is_ascii_lowercase() || c == '_'));
-        }
-    }
-}
-
 /// A wall-clock budget counted from the start of a run: `time_limit_ms` of
 /// the runner's config, `None` for no limit.
 ///
@@ -146,5 +131,20 @@ impl Deadline {
             }
             (self.start.elapsed().as_secs_f64() * 1000.0 / ms as f64).min(1.0)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_are_distinct_snake_case() {
+        let names: std::collections::HashSet<&str> =
+            StopReason::ALL.iter().map(|r| r.name()).collect();
+        assert_eq!(names.len(), StopReason::ALL.len());
+        for name in names {
+            assert!(name.chars().all(|c| c.is_ascii_lowercase() || c == '_'));
+        }
     }
 }
